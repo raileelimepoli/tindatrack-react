@@ -3,7 +3,7 @@ import { Brand, Button, Panel, StatusBadge } from '../components/UI.jsx';
 import { formatMoney } from '../utils/formatters.js';
 import { productImage } from '../utils/productArt.js';
 import { getProductStatus } from '../utils/store.js';
-const features = [{ icon: 'box', title: 'Know your stock', text: 'Keep product details organized and see which items need attention.' }, { icon: 'receipt', title: 'Simplify selling', text: 'A focused checkout and receipt workflow is planned for the next checkpoint.' }, { icon: 'credit', title: 'Track customer credit', text: 'Keep track of balances and payment history with the connected credit module planned next.' }];
+const features = [{ icon: 'box', title: 'Know your stock', text: 'Keep product details organized and see which items need attention.' }, { icon: 'receipt', title: 'Simplify selling', text: 'Record simulated sales, adjust quantities and review receipts.' }, { icon: 'credit', title: 'Track customer credit', text: 'Track balances, due dates and completed borrowing cycles.' }];
 export default function Landing({ onExplore, isDark, onToggleDark, stats, products }) {
     const preview = [products.find(p => p.id === 'p1'), products.find(p => p.id === 'p4')].filter(Boolean);
     return <div className="min-h-screen bg-gradient-to-b from-brand-pale via-app-surface to-brand-pale dark:from-night-background dark:via-night-surface dark:to-night-background"><header className="mx-auto flex max-w-[1220px] flex-wrap items-center justify-between gap-3 border-b border-app-border px-4 py-3 dark:border-night-border sm:px-6">
