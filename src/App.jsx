@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { createSeedData } from './data/seedData.js';
-import { getDashboardStats, loadStore, saveStore, loadPreferences, savePreferences, saveProduct } from './utils/store.js';
-import { localDateISO } from './utils/formatters.js';
-import { Button, EmptyState, FeedbackBanner, PageHeading } from './components/UI.jsx';
+import { getDashboardStats, loadStore, saveStore, loadPreferences, savePreferences, saveProduct, applyStockIn, processCheckout, recordCreditPayment, saveCustomer } from './utils/store.js';
+import { localDateISO, wholeNumber } from './utils/formatters.js';
+import { Button, FeedbackBanner } from './components/UI.jsx';
 import { Sidebar, Navbar, BottomNav, NavigationMenu } from './components/Navigation.jsx';
-import { viewTitle } from './utils/navigation.js';
 import Modal from './components/Modal.jsx';
 import ProductForm from './components/ProductForm.jsx';
 import Landing from './pages/Landing.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Inventory from './pages/Inventory.jsx';
 import Settings from './pages/Settings.jsx';
+import SalesPos from './pages/SalesPos.jsx';
+import CustomerCredit from './pages/CustomerCredit.jsx';
+import SalesHistory from './pages/SalesHistory.jsx';
+import { StockInForm, CustomerForm, PaymentForm } from './components/TransactionForms.jsx';
+import Receipt from './components/Receipt.jsx';
 const emptyFilters = () => ({ query: '', category: 'All', status: 'All' });
-const pendingViews = { pos: 'Checkout, cart and payment interactions will be connected in the next development checkpoint.', credit: 'Customer credit, payments and borrowing history will be connected in the next development checkpoint.', history: 'Detailed sales history and receipt viewing will be connected in the next development checkpoint.', stock: 'Stock-in forms and purchase records will be connected in the next development checkpoint.' };
 function App() {
     const [initial] = useState(() => loadStore());
     const [initialPreferences] = useState(() => loadPreferences());
@@ -21,6 +24,12 @@ function App() {
     const [activeView, setActiveView] = useState('landing');
     const [filters, setFilters] = useState(emptyFilters);
     const [modal, setModal] = useState(null);
+    const [cart, setCart] = useState([]);
+    const [quantityDrafts, setQuantityDrafts] = useState({});
+    const [discount, setDiscount] = useState('0');
+    const [payment, setPayment] = useState('Cash');
+    const [customerId, setCustomerId] = useState('');
+    const checkoutLock = useRef(false);
     const [message, setMessage] = useState('');
     const [loadWarning, setLoadWarning] = useState(initial.warning);
     const [prefsLoadWarning, setPrefsLoadWarning] = useState(initialPreferences.warning);
@@ -63,7 +72,62 @@ function App() {
         setMessage(`${result.product.name} ${values.productId ? 'updated' : 'added'}.`);
         closeModal();
     } return result; };
-    const reset = () => { commitStore(createSeedData()); setFilters(emptyFilters()); closeModal(); setMessage('Sample store records restored. Display preferences kept.'); };
+    // Keep invalid quantity drafts visible without changing the last valid cart quantity.
+    const checkoutCart = cart.map(item => ({ ...item, qty: quantityDrafts[item.productId] ?? item.qty }));
+    const clearDraft = id => setQuantityDrafts(prev => { const next = { ...prev }; delete next[id]; return next; });
+    const addToCart = id => {
+        const product = store.products.find(p => p.id === id);
+        if (!product || product.qty === 0) return;
+        checkoutLock.current = false;
+        clearDraft(id);
+        setCart(prev => { const current = prev.find(item => item.productId === id); return current ? prev.map(item => item.productId === id ? { ...item, qty: Math.min(product.qty, item.qty + 1) } : item) : [...prev, { productId: id, qty: 1 }]; });
+    };
+    const changeQuantity = (id, value) => {
+        try {
+            const qty = wholeNumber(value, 'Cart quantity', 1);
+            if (qty > (store.products.find(p => p.id === id)?.qty ?? 0)) throw new Error('Insufficient stock');
+            setCart(prev => prev.map(item => item.productId === id ? { ...item, qty } : item));
+            clearDraft(id);
+        } catch { setQuantityDrafts(prev => ({ ...prev, [id]: value })); }
+    };
+    const removeFromCart = id => { setCart(prev => prev.filter(item => item.productId !== id)); clearDraft(id); };
+    const clearCart = () => { setCart([]); setQuantityDrafts({}); setDiscount('0'); setPayment('Cash'); setCustomerId(''); };
+    const finishTransaction = (result, success) => {
+        if (!result.ok) return result;
+        commitStore(result.nextStore);
+        setMessage(success(result));
+        closeModal();
+        return result;
+    };
+    const stockIn = values => {
+        const result = finishTransaction(applyStockIn(store, { ...values, date: new Date().toISOString() }), r => `${r.product.name} restocked. ${r.product.qty} available.`);
+        // A formerly excessive quantity can become valid after a restock.
+        if (result.ok && quantityDrafts[values.productId] !== undefined) {
+            try {
+                const qty = wholeNumber(quantityDrafts[values.productId], 'Cart quantity', 1);
+                if (qty <= result.product.qty) {
+                    setCart(prev => prev.map(item => item.productId === values.productId ? { ...item, qty } : item));
+                    clearDraft(values.productId);
+                }
+            } catch { /* Keep invalid input visible for correction. */ }
+        }
+        return result;
+    };
+    const customerSave = values => finishTransaction(saveCustomer(store, { ...values, id: values.customerId ?? values.id }), r => `${r.customer.name} ${values.customerId ? 'updated' : 'added'}.`);
+    const creditPayment = values => finishTransaction(recordCreditPayment(store, { ...values, date: new Date().toISOString() }), r => r.customer.creditBalance === 0 ? `${r.customer.name}'s credit cycle is fully paid.` : `Payment recorded for ${r.customer.name}.`);
+    const checkout = () => {
+        if (checkoutLock.current) return { ok: true, ignored: true };
+        const result = processCheckout(store, { id: `S-${crypto.randomUUID()}`, date: new Date().toISOString(), cart: checkoutCart, discount, payment, customerId });
+        if (!result.ok) return result;
+        checkoutLock.current = true;
+        commitStore(result.nextStore);
+        clearCart();
+        setMessage(payment === 'Credit' ? 'Demo credit sale recorded. Stock and credit balance updated.' : 'Demo sale recorded. Stock updated.');
+        setModal({ type: 'receipt', saleId: result.sale.id });
+        return result;
+    };
+    const openCreditSale = () => { setPayment('Credit'); navigate('pos'); };
+    const reset = () => { commitStore(createSeedData()); clearCart(); checkoutLock.current = false; setFilters(emptyFilters()); closeModal(); setMessage('Sample store records restored. Display preferences kept.'); };
     const attention = () => { setFilters({ ...emptyFilters(), status: 'Needs Attention' }); navigate('inventory'); };
     const warningContent = <>
       {loadWarning && <FeedbackBanner tone="error" onDismiss={() => setLoadWarning('')}>
@@ -95,25 +159,19 @@ function App() {
     {activeView === 'dashboard' && <Dashboard store={store} stats={stats} today={today} isSimpleView={prefs.isSimpleView} onToggleView={toggleView} onAdd={() => openProduct()} onNavigate={navigate} onStockIn={() => openStockIn()} onAttention={attention}/>}
     {activeView === 'inventory' && <Inventory products={store.products} filters={filters} onFilters={setFilters} isSimpleView={prefs.isSimpleView} onToggleView={toggleView} onAdd={() => openProduct()} onEdit={openProduct} onStockIn={openStockIn}/>}
     {activeView === 'settings' && <Settings prefs={prefs} onToggleDark={toggleDark} onToggleView={toggleView} onReset={() => setModal({ type: 'reset' })}/>}
-    {pendingViews[activeView] && <div className="space-y-4">
-            <PageHeading title={viewTitle(activeView)} description="Transaction workspace"/>
-            <EmptyState title="Coming in the next checkpoint" description={pendingViews[activeView]}>
-              <Button onClick={() => navigate('dashboard')}>Back to dashboard</Button>
-            </EmptyState>
-          </div>}
+    {activeView === 'pos' && <SalesPos products={store.products} customers={store.customers} cart={cart} quantityDrafts={quantityDrafts} onAdd={addToCart} onQuantity={changeQuantity} onRemove={removeFromCart} onClear={clearCart} onCheckout={checkout} discount={discount} onDiscount={setDiscount} payment={payment} onPayment={setPayment} customerId={customerId} onCustomer={setCustomerId}/>}
+    {activeView === 'credit' && <CustomerCredit customers={store.customers} history={store.creditHistory} stats={stats} today={today} onAdd={() => setModal({ type: 'customer' })} onEdit={id => setModal({ type: 'customer', customerId: id })} onPayment={id => setModal({ type: 'payment', customerId: id })} onSale={openCreditSale}/>}
+    {activeView === 'history' && <SalesHistory sales={store.sales} stockIns={store.stockIns} today={today} onReceipt={id => setModal({ type: 'receipt', saleId: id })} onSale={() => navigate('pos')} onStockIn={() => openStockIn()}/>}
     <footer className="pt-3 text-center text-xs text-app-muted dark:text-night-muted">TindaTrack · WEBPROG Activity 6 · Railee Lime A. Policarpio</footer></main>
       </div><BottomNav activeView={activeView} onNavigate={navigate} onOpenMenu={() => setModal({ type: 'menu' })}/>
     {modal?.type === 'menu' && <NavigationMenu activeView={activeView} onNavigate={navigate} onHome={() => navigate('landing')} onClose={closeModal}/>}
     {modal?.type === 'product' && <Modal title={modal.productId ? 'Edit product' : 'Add product'} onClose={closeModal}>
         <ProductForm key={modal.productId ?? 'new'} product={store.products.find(p => p.id === modal.productId)} onSave={save} onClose={closeModal}/>
       </Modal>}
-    {modal?.type === 'stock' && <Modal title="Stock-in" onClose={closeModal}>
-        <p className="text-sm text-app-muted dark:text-night-muted">
-          {modal.productId ? `${store.products.find(p => p.id === modal.productId)?.name}: ` : ''}
-          {pendingViews.stock}
-        </p>
-        <Button onClick={closeModal} className="mt-4">Close</Button>
-      </Modal>}
+    {modal?.type === 'stock' && <Modal title="Stock-in" onClose={closeModal}><StockInForm key={modal.productId ?? 'new-stock'} products={store.products} productId={modal.productId} onSave={stockIn} onClose={closeModal}/></Modal>}
+    {modal?.type === 'customer' && <Modal title={modal.customerId ? 'Edit customer' : 'Add customer'} onClose={closeModal}><CustomerForm key={modal.customerId ?? 'new-customer'} customer={store.customers.find(c => c.id === modal.customerId)} onSave={customerSave} onClose={closeModal}/></Modal>}
+    {modal?.type === 'payment' && <Modal title="Record credit payment" onClose={closeModal}><PaymentForm key={modal.customerId} customer={store.customers.find(c => c.id === modal.customerId)} onSave={creditPayment} onClose={closeModal}/></Modal>}
+    {modal?.type === 'receipt' && <Modal title="Sales receipt" onClose={closeModal}><Receipt saveWarning={saveWarning} sale={store.sales.find(s => s.id === modal.saleId)} onClose={closeModal} onHistory={activeView === 'history' ? undefined : () => navigate('history')}/></Modal>}
     {modal?.type === 'reset' && <Modal title="Reset demo data?" onClose={closeModal}>
         <p className="text-sm text-app-muted dark:text-night-muted">Your changes to this demo's business records will be replaced by the original sample data. This cannot be undone. Light/dark mode and Simple View preferences will be kept.</p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
