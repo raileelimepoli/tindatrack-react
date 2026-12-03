@@ -69,4 +69,27 @@ The expanded automated axe audit detected dark-mode accent text on soft green ba
 
 In a reconstructed build, the contrast issue was reproduced using computed browser colors on all seven views at desktop 1440 px and mobile 375 px. The only application-source change is the shared dark accent theme token in `src/index.css`: `#75b596` to `#85c4a5`, leaving the soft background `#30473c` and light theme unchanged. The measured ratio improved from 4.209:1 to 4.988:1. All 14 page/width combinations passed the focused computed-color check (46 visible matching elements). The 40 Node tests, lint and production build passed again; the receipt/keyboard/catalog regression checks passed again, as did all 12 repeated full-payment, partial-payment and Escape-cancellation focus checks at the two widths. No dependencies, layouts, persisted data or business rules changed.
 
-These focused contrast results are preparation-environment evidence, not an independent full axe retest. The final independent targeted axe and production-preview confirmation of the contrast patch, Windows recheck and merge are pending. The reported counts for 109d514 remain unchanged; record the new tested revision separately.
+These focused contrast results are preparation-environment evidence, not an independent full axe retest. The subsequent independent targeted retest and Windows recheck are recorded below. The historical counts for 109d514 remain unchanged.
+
+## Final targeted retest and acceptance (December 3, 2026)
+
+The student supplied Windows CMD evidence for the contrast correction: 40/40 Node tests, zero lint warnings/errors, successful Vite production build (502 ms) and no whitespace errors. The corrected CSS and JS asset names were `index-B_tD_fbh.css` and `index-4AS8YIBm.js`.
+
+Grok Bot independently fetched and tested `eceae73f428391ccf81d53d921c21f36bd947ab4` on Debian 13, Node 24.22.1, npm 11.21.1 and Playwright 1.56.1 headless Chromium. The supplied target report, raw result logs, measurement evidence and diff were reviewed. Only `src/index.css` and `FINAL_QA.md` changed from 109d514. npm ci, 40/40 Node tests, lint and production build passed. The build generated the same CSS and JS asset names as Windows. No dependencies or tracked files were modified by the tester.
+
+| Targeted check | Outcome |
+| --- | --- |
+| axe scans of seven pages and two modals in both themes | 18/18 with zero detected violations |
+| Previously failing dark pages | 7/7 now pass |
+| Dark accent on soft background, desktop/mobile | 4.988:1 (previously 4.209:1) |
+| Dark primary button contrast | 6.08:1 (previously 5.13:1) |
+| Warning and danger status badge contrast | 8.215:1 and 8.189:1, respectively |
+| Light-theme measurements | Unchanged; nine axe scans with zero detected violations |
+| Production-preview navigation and 375 px overflow | Passed |
+| Browser console warnings/errors and uncaught page errors | None reported |
+
+The raw retest logs retain automation-script errors: the initial warning/danger color parser treated OKLCH values as RGB; the corrected canvas-sRGB measurements passed. The first sale attempt used an incorrect selector for the GCash select control. Subsequent sale attempts assumed that the untouched demo seed was already stored in localStorage. Source inspection confirms that a fresh session loads seeds in memory and saves only on explicit user actions. The supplied receipt and final persisted state show the correct ₱18 GCash sale and three total records (two seed records and one new sale). In a separate reconstructed production-preview test at 1440 px and 375 px, the two initial sales were counted from the UI, the initial absence of a storage record was confirmed, one discounted GCash sale was recorded, the receipt dismissed and all three sales retained after reload; both checks passed with no console errors. No application defect was confirmed by these failed script assertions.
+
+The independent targeted retest verdict is READY TO MERGE WITH DOCUMENTED LIMITATIONS. DEF-NEW-01 is closed in the tested application revision. The previously verified DEF-01 through DEF-04 remain closed. Historical comprehensive test counts are not replaced or combined with targeted checks. There are no unresolved confirmed defects in the executed scope.
+
+Remaining limitations: Chromium only, no screen-reader or other-browser-engine verification, no concurrent multi-tab testing and 48 axe incomplete contrast-node observations across both themes that require manual evaluation (not detected violations). This is not a full WCAG conformance claim. The standard merge and fresh-clone verification are release steps; this documentation-only closure does not change application source or dependencies.
