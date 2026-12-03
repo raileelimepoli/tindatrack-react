@@ -37,6 +37,7 @@ function App() {
     const [prefsWarning, setPrefsWarning] = useState('');
     const [today, setToday] = useState(() => localDateISO());
     const mainRef = useRef(null);
+    const posSearchRef = useRef(null);
     const previousView = useRef(activeView);
     useEffect(() => { document.documentElement.classList.toggle('dark', prefs.isDark); document.documentElement.style.colorScheme = prefs.isDark ? 'dark' : 'light'; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', prefs.isDark ? '#27312d' : '#176b4d'); }, [prefs.isDark]);
     useEffect(() => { const update = () => setToday(localDateISO()); const timer = window.setInterval(update, 30000); window.addEventListener('focus', update); return () => { window.clearInterval(timer); window.removeEventListener('focus', update); }; }, []);
@@ -123,7 +124,7 @@ function App() {
         commitStore(result.nextStore);
         clearCart();
         setMessage(payment === 'Credit' ? 'Demo credit sale recorded. Stock and credit balance updated.' : 'Demo sale recorded. Stock updated.');
-        setModal({ type: 'receipt', saleId: result.sale.id });
+        setModal({ type: 'receipt', saleId: result.sale.id, fromCheckout: true });
         return result;
     };
     const openCreditSale = () => { setPayment('Credit'); navigate('pos'); };
@@ -159,7 +160,7 @@ function App() {
     {activeView === 'dashboard' && <Dashboard store={store} stats={stats} today={today} isSimpleView={prefs.isSimpleView} onToggleView={toggleView} onAdd={() => openProduct()} onNavigate={navigate} onStockIn={() => openStockIn()} onAttention={attention}/>}
     {activeView === 'inventory' && <Inventory products={store.products} filters={filters} onFilters={setFilters} isSimpleView={prefs.isSimpleView} onToggleView={toggleView} onAdd={() => openProduct()} onEdit={openProduct} onStockIn={openStockIn}/>}
     {activeView === 'settings' && <Settings prefs={prefs} onToggleDark={toggleDark} onToggleView={toggleView} onReset={() => setModal({ type: 'reset' })}/>}
-    {activeView === 'pos' && <SalesPos products={store.products} customers={store.customers} cart={cart} quantityDrafts={quantityDrafts} onAdd={addToCart} onQuantity={changeQuantity} onRemove={removeFromCart} onClear={clearCart} onCheckout={checkout} discount={discount} onDiscount={setDiscount} payment={payment} onPayment={setPayment} customerId={customerId} onCustomer={setCustomerId}/>}
+    {activeView === 'pos' && <SalesPos searchRef={posSearchRef} products={store.products} customers={store.customers} cart={cart} quantityDrafts={quantityDrafts} onAdd={addToCart} onQuantity={changeQuantity} onRemove={removeFromCart} onClear={clearCart} onCheckout={checkout} discount={discount} onDiscount={setDiscount} payment={payment} onPayment={setPayment} customerId={customerId} onCustomer={setCustomerId}/>}
     {activeView === 'credit' && <CustomerCredit customers={store.customers} history={store.creditHistory} stats={stats} today={today} onAdd={() => setModal({ type: 'customer' })} onEdit={id => setModal({ type: 'customer', customerId: id })} onPayment={id => setModal({ type: 'payment', customerId: id })} onSale={openCreditSale}/>}
     {activeView === 'history' && <SalesHistory sales={store.sales} stockIns={store.stockIns} today={today} onReceipt={id => setModal({ type: 'receipt', saleId: id })} onSale={() => navigate('pos')} onStockIn={() => openStockIn()}/>}
     <footer className="pt-3 text-center text-xs text-app-muted dark:text-night-muted">TindaTrack · WEBPROG Activity 6 · Railee Lime A. Policarpio</footer></main>
@@ -170,8 +171,8 @@ function App() {
       </Modal>}
     {modal?.type === 'stock' && <Modal title="Stock-in" onClose={closeModal}><StockInForm key={modal.productId ?? 'new-stock'} products={store.products} productId={modal.productId} onSave={stockIn} onClose={closeModal}/></Modal>}
     {modal?.type === 'customer' && <Modal title={modal.customerId ? 'Edit customer' : 'Add customer'} onClose={closeModal}><CustomerForm key={modal.customerId ?? 'new-customer'} customer={store.customers.find(c => c.id === modal.customerId)} onSave={customerSave} onClose={closeModal}/></Modal>}
-    {modal?.type === 'payment' && <Modal title="Record credit payment" onClose={closeModal}><PaymentForm key={modal.customerId} customer={store.customers.find(c => c.id === modal.customerId)} onSave={creditPayment} onClose={closeModal}/></Modal>}
-    {modal?.type === 'receipt' && <Modal title="Sales receipt" onClose={closeModal}><Receipt saveWarning={saveWarning} sale={store.sales.find(s => s.id === modal.saleId)} onClose={closeModal} onHistory={activeView === 'history' ? undefined : () => navigate('history')}/></Modal>}
+    {modal?.type === 'payment' && <Modal title="Record credit payment" onClose={closeModal} fallbackFocusRef={mainRef}><PaymentForm key={modal.customerId} customer={store.customers.find(c => c.id === modal.customerId)} onSave={creditPayment} onClose={closeModal}/></Modal>}
+    {modal?.type === 'receipt' && <Modal title="Sales receipt" onClose={closeModal} requireExplicitDismissal={modal.fromCheckout} fallbackFocusRef={modal.fromCheckout ? posSearchRef : mainRef}><Receipt saveWarning={saveWarning} sale={store.sales.find(s => s.id === modal.saleId)} onClose={closeModal} onHistory={activeView === 'history' ? undefined : () => navigate('history')}/></Modal>}
     {modal?.type === 'reset' && <Modal title="Reset demo data?" onClose={closeModal}>
         <p className="text-sm text-app-muted dark:text-night-muted">Your changes to this demo's business records will be replaced by the original sample data. This cannot be undone. Light/dark mode and Simple View preferences will be kept.</p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
